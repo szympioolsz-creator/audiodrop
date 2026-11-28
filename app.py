@@ -29,7 +29,11 @@ def valid_youtube_url(raw):
         return False
 
 @app.get('/api/health')
-def health(): return {'ok': True}
+def health():
+    return {
+        'ok': True,
+        'yt_dlp_version': yt_dlp.version.__version__
+    }
 
 @app.post('/api/convert-link')
 def convert_link(req: ConvertRequest):
