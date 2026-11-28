@@ -28,11 +28,20 @@ def valid_youtube_url(raw):
     except Exception:
         return False
 
+import subprocess
+
 @app.get('/api/health')
 def health():
+    result = subprocess.run(
+        ['ffmpeg', '-version'],
+        capture_output=True,
+        text=True
+    )
     return {
         'ok': True,
-        'yt_dlp_version': yt_dlp.version.__version__
+        'yt_dlp_version': yt_dlp.version.__version__,
+        'ffmpeg_available': result.returncode == 0,
+        'ffmpeg_version': result.stdout.splitlines()[0] if result.returncode == 0 else result.stderr[:200]
     }
 
 @app.post('/api/convert-link')
