@@ -1,73 +1,66 @@
+import os, re, tempfile, shutil
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from urllib.parse import urlparse, parse_qs
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.background import BackgroundTask
-from fastapi.staticfiles import StaticFiles
-import tempfile, subprocess, uuid, os, shutil
+from pydantic import BaseModel
+import yt_dlp
 
-BASE = Path(__file__).resolve().parent
-STATIC = BASE / "static"
-MAX_BYTES = 250 * 1024 * 1024
-ALLOWED = {
-    ".mp4", ".mov", ".mkv", ".webm", ".avi", ".mp3", ".wav",
-    ".m4a", ".aac", ".ogg", ".flac", ".opus", ".wma"
-}
-BITRATES = {"128", "192", "320"}
+app = FastAPI(title='AudioDrop')
+app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
+BASE = Path(__file__).parent
 
-app = FastAPI(title="Audio Converter PWA")
+class ConvertRequest(BaseModel):
+    url: str
+    bitrate: str = '192'
 
-@app.get("/api/health")
-def health():
-    return {"ok": True}
-
-@app.post("/api/convert")
-async def convert(file: UploadFile = File(...), bitrate: str = Form("192")):
-    if bitrate not in BITRATES:
-        raise HTTPException(400, "Nieprawidłowa jakość MP3.")
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in ALLOWED:
-        raise HTTPException(415, "Nieobsługiwany format pliku.")
-    work = Path(tempfile.mkdtemp(prefix="audio-convert-"))
-    source = work / ("input" + suffix)
-    output = work / "converted.mp3"
+def valid_youtube_url(raw):
     try:
-        size = 0
-        with source.open("wb") as dest:
-            while chunk := await file.read(1024 * 1024):
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    raise HTTPException(413, "Plik jest większy niż 250 MB.")
-                dest.write(chunk)
+        u = urlparse(raw.strip())
+        host = (u.hostname or '').lower()
+        if host not in {'youtube.com','www.youtube.com','m.youtube.com','youtu.be','www.youtube-nocookie.com'}:
+            return False
+        if host == 'youtu.be': return bool(u.path.strip('/'))
+        if u.path == '/watch': return bool(parse_qs(u.query).get('v'))
+        return bool(re.match(r'^/(shorts|live|embed)/[^/]+', u.path))
+    except Exception:
+        return False
 
-        command = [
-            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
-            "-y", "-i", str(source), "-vn", "-codec:a", "libmp3lame",
-            "-b:a", f"{bitrate}k", "-ar", "44100", "-map_metadata", "0",
-            str(output)
-        ]
-        try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=900)
-        except FileNotFoundError:
-            raise HTTPException(500, "Nie znaleziono FFmpeg. Zainstaluj FFmpeg na serwerze.")
-        except subprocess.TimeoutExpired:
-            raise HTTPException(408, "Konwersja trwała zbyt długo.")
-        if result.returncode != 0 or not output.exists() or output.stat().st_size == 0:
-            detail = (result.stderr or "Nie udało się przekonwertować pliku.")[-1200:]
-            raise HTTPException(422, detail)
+@app.get('/api/health')
+def health(): return {'ok': True}
 
-        download_name = Path(file.filename or "audio").stem
-        safe_name = "".join(c for c in download_name if c.isalnum() or c in " ._-")[:80].strip() or "audio"
-        return FileResponse(
-            output, media_type="audio/mpeg",
-            filename=f"{safe_name}.mp3",
-            background=BackgroundTask(shutil.rmtree, work, ignore_errors=True)
-        )
-    finally:
-        await file.close()
-        # Successful responses clean up after streaming via BackgroundTask.
-        # If an exception occurs before FileResponse is returned, clean now.
-        if not output.exists():
-            shutil.rmtree(work, ignore_errors=True)
+@app.post('/api/convert-link')
+def convert_link(req: ConvertRequest):
+    url = req.url.strip()
+    if not valid_youtube_url(url):
+        raise HTTPException(400, 'Wklej prawidłowy link do filmu YouTube.')
+    bitrate = req.bitrate if req.bitrate in {'128','192','320'} else '192'
+    work = Path(tempfile.mkdtemp(prefix='audiodrop_'))
+    try:
+        opts = {
+            'format': 'bestaudio/best', 'outtmpl': str(work / 'source.%(ext)s'),
+            'noplaylist': True, 'quiet': True, 'no_warnings': True,
+            'socket_timeout': 25, 'retries': 2, 'max_filesize': 250 * 1024 * 1024,
+            'postprocessors': [{'key':'FFmpegExtractAudio','preferredcodec':'mp3','preferredquality':bitrate}],
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+        files = list(work.glob('*.mp3'))
+        if not files: raise RuntimeError('Nie udało się utworzyć pliku MP3.')
+        out = files[0]
+        return FileResponse(out, media_type='audio/mpeg', filename='audiodrop.mp3', background=BackgroundTask(shutil.rmtree, work, ignore_errors=True))
+    except Exception as e:
+        shutil.rmtree(work, ignore_errors=True)
+        msg = str(e)
+        if 'Sign in' in msg or 'bot' in msg.lower():
+            msg = 'YouTube zablokował pobieranie tego filmu. Spróbuj ponownie później.'
+        raise HTTPException(502, 'Nie udało się pobrać audio z YouTube: ' + msg[:350])
 
-# Serve the PWA
-app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+@app.get('/')
+def index(): return FileResponse(BASE / 'static' / 'index.html')
+@app.get('/manifest.webmanifest')
+def manifest(): return FileResponse(BASE / 'static' / 'manifest.webmanifest', media_type='application/manifest+json')
+@app.get('/sw.js')
+def sw(): return FileResponse(BASE / 'static' / 'sw.js', media_type='application/javascript')
