@@ -77,3 +77,40 @@ def index(): return FileResponse(BASE / 'static' / 'index.html')
 def manifest(): return FileResponse(BASE / 'static' / 'manifest.webmanifest', media_type='application/manifest+json')
 @app.get('/sw.js')
 def sw(): return FileResponse(BASE / 'static' / 'sw.js', media_type='application/javascript')
+
+@app.get('/api/diagnose')
+def diagnose(url: str):
+    if not valid_youtube_url(url):
+        raise HTTPException(400, 'Nieprawidłowy link YouTube.')
+
+    opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'skip_download': True,
+        'socket_timeout': 25,
+        'retries': 1,
+    }
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        formats = info.get('formats', [])
+        audio_formats = [
+            f for f in formats
+            if f.get('acodec') not in (None, 'none')
+        ]
+
+        return {
+            'ok': True,
+            'title': info.get('title'),
+            'extractor': info.get('extractor'),
+            'formats_count': len(formats),
+            'audio_formats_count': len(audio_formats),
+        }
+
+    except Exception as e:
+        return {
+            'ok': False,
+            'error': str(e)[:500],
+        }
