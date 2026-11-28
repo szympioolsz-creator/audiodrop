@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="Lekki konwerter plików audio do MP3.">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <title>AudioDrop — MP3 Converter</title>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand-mark">♫</div>
+      <div><div class="brand">AudioDrop</div><div class="subbrand">PROSTY KONWERTER MP3</div></div>
+      <span class="status"><i></i> GOTOWY</span>
+    </header>
+
+    <section class="intro">
+      <p class="eyebrow">SZYBKO • PROSTO • BEZ ZBĘDNYCH FUNKCJI</p>
+      <h1>Twoje audio.<br><span>W formacie MP3.</span></h1>
+      <p class="lead">Wybierz plik z telefonu, ustaw jakość i pobierz gotowe MP3.</p>
+    </section>
+
+    <section class="panel">
+      <label class="dropzone" id="dropzone" for="fileInput">
+        <input id="fileInput" type="file" accept="audio/*,video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-msvideo">
+        <span class="upload-icon">↑</span>
+        <strong>Wybierz plik do konwersji</strong>
+        <span class="muted">Audio lub wideo • maks. 250 MB</span>
+        <span class="file-name" id="fileName">Nie wybrano pliku</span>
+      </label>
+
+      <div class="settings">
+        <div>
+          <label class="field-label" for="quality">JAKOŚĆ MP3</label>
+          <select id="quality">
+            <option value="128">128 kb/s — mniejszy plik</option>
+            <option value="192" selected>192 kb/s — polecana</option>
+            <option value="320">320 kb/s — najwyższa</option>
+          </select>
+        </div>
+        <div class="format">
+          <span class="field-label">FORMAT WYJŚCIOWY</span>
+          <span class="format-pill">MP3 <b>✓</b></span>
+        </div>
+      </div>
+
+      <button id="convertBtn" disabled>Konwertuj na MP3 <span>→</span></button>
+      <div class="progress-wrap" id="progressWrap" hidden>
+        <div class="progress-head"><span id="progressText">Przesyłanie pliku…</span><span id="progressPct">0%</span></div>
+        <div class="track"><div id="progressBar"></div></div>
+      </div>
+      <p class="message" id="message" role="status"></p>
+    </section>
+
+    <section class="note">
+      <span class="note-icon">ⓘ</span>
+      <p>Konwertuj pliki, do których masz prawa lub zgodę. Aplikacja nie pobiera materiałów z YouTube.</p>
+    </section>
+    <footer>AudioDrop <span>•</span> Konwersja odbywa się na serwerze</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
